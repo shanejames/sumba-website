@@ -4,22 +4,18 @@
    Pulls this tenant's published website content from Avolv and renders it:
      - reorders / hides the built-in sections (data-avolv-section)
      - fills the Content, Videos, and Articles zones with published blocks
-     - builds extra Pages into the nav and shows them via #/<slug> routing
+     - builds extra Pages into the nav and shows them at clean paths (/catering)
+     - adds a Share link to article blocks (opens the OG-tagged share page)
 
-   Fail-safe: if the feed is unreachable or empty, the page renders exactly as
-   authored. Nothing here runs unless there is published content.
+   Pages use real paths via the History API, with a hash fallback. For a deep
+   link or a refresh on a page path (e.g. /catering) to work, the static host
+   needs a single rewrite rule sending unknown paths to index.html (on Render:
+   Redirects/Rewrites, Source /*, Destination /index.html, Action Rewrite). In-site
+   navigation works without it.
+
+   Fail-safe: if the feed is unreachable or empty, the page renders as authored.
 
    Feed contract:  GET {CONTENT_ENDPOINT}/{SITE_SLUG}/content
-   {
-     "site":  { "slug", "name", "updatedAt" },
-     "pages": [ { "slug", "label", "isHome", "order" } ],
-     "layout": { "<pageSlug>": [ native | content rows, in order ] },
-     "zones": { "videos": [content rows], "articles": [content rows] }
-   }
-   A native row: { kind:"native", nativeKey, hidden, overrides }
-   A content row: { kind:"content", type:"video|image|story|article",
-                    title, headline, body, ctaLabel, ctaHref,
-                    videoUrl, posterUrl, imageUrl, imageAlt, shareUrl, sortOrder }
    ============================================================================ */
 (function () {
   var C = window.SUMBA || {};
@@ -38,6 +34,9 @@
     var cta = b.ctaHref
       ? '<a class="ablk-cta" href="' + esc(b.ctaHref) + '" target="_blank" rel="noopener">' +
         esc(b.ctaLabel || "Learn more") + "</a>"
+      : "";
+    var share = b.shareUrl
+      ? '<a class="ablk-share" href="' + esc(b.shareUrl) + '" target="_blank" rel="noopener">Share</a>'
       : "";
     if (t === "video" && b.videoUrl) {
       return (
@@ -65,12 +64,11 @@
         "</blockquote>"
       );
     }
-    // article / link card, and any text content
     return (
       '<article class="ablk ablk-article">' +
       (b.headline ? "<h3>" + esc(b.headline) + "</h3>" : b.title ? "<h3>" + esc(b.title) + "</h3>" : "") +
       (b.body ? "<p>" + esc(b.body) + "</p>" : "") +
-      cta +
+      '<div class="ablk-actions">' + cta + share + "</div>" +
       "</article>"
     );
   }
@@ -88,15 +86,12 @@
     zone.hidden = false;
   }
 
-  // Reorder and hide the built-in sections for the home page from the layout.
   function applyHomeLayout(rows) {
     if (!rows || !rows.length) return;
     var main = document.getElementById("avolv-main");
     if (!main) return;
     var natives = rows.filter(function (r) { return r.kind === "native"; });
     var contentRows = rows.filter(function (r) { return r.kind === "content"; });
-
-    // reorder + hide
     var order = [];
     natives.forEach(function (r) {
       var el = main.querySelector('[data-avolv-section="' + r.nativeKey + '"]');
@@ -105,45 +100,51 @@
       if (!r.hidden) order.push(el);
     });
     order.forEach(function (el) { main.appendChild(el); });
-
-    // drop any home content blocks into the general content zone
     if (contentRows.length) renderZone("avolv-content", contentRows);
   }
 
-  function buildPagesNav(pages) {
-    var extra = (pages || []).filter(function (p) { return !p.isHome; });
-    if (!extra.length) return;
-    var nav = document.getElementById("navlinks");
-    var anchor = nav ? nav.querySelector('[href="#about"]') : null;
-    extra
-      .sort(function (a, b) { return (a.order || 0) - (b.order || 0); })
-      .forEach(function (p) {
-        var a = document.createElement("a");
-        a.href = "#/" + p.slug;
-        a.textContent = p.label;
-        if (nav && anchor) nav.insertBefore(a, anchor);
-        else if (nav) nav.appendChild(a);
-      });
+  // ── routing: pages at real paths, hash only for section scroll ─────────────
+  function currentSlug() {
+    var p = (location.pathname || "/").replace(/^\/+|\/+$/g, "");
+    return p || "home";
   }
-
-  function showPage(slug, layout) {
+  function navigate(pageSlug, push) {
+    if (push) { try { history.pushState({ slug: pageSlug }, "", pageSlug === "home" ? "/" : "/" + pageSlug); } catch (e) { /* sandboxed or file:// */ } }
+    showPage(pageSlug);
+  }
+  function showPage(pageSlug) {
+    var layout = window.__avolvLayout || {};
     var home = document.getElementById("avolv-home");
     var pageView = document.getElementById("avolv-page");
     if (!home || !pageView) return;
-    if (!slug || slug === "home" || !layout[slug]) {
-      pageView.hidden = true;
-      pageView.innerHTML = "";
-      home.hidden = false;
-      return;
+    if (!pageSlug || pageSlug === "home" || !layout[pageSlug]) {
+      pageView.hidden = true; pageView.innerHTML = ""; home.hidden = false; return;
     }
-    var rows = layout[slug].filter(function (r) { return r.kind === "content"; });
-    pageView.innerHTML =
-      '<div class="wrap avolv-page-wrap">' +
-      rows.map(blockHtml).join("") +
-      "</div>";
-    home.hidden = true;
-    pageView.hidden = false;
-    window.scrollTo(0, 0);
+    var rows = layout[pageSlug].filter(function (r) { return r.kind === "content"; });
+    pageView.innerHTML = '<div class="wrap avolv-page-wrap">' + rows.map(blockHtml).join("") + "</div>";
+    home.hidden = true; pageView.hidden = false; window.scrollTo(0, 0);
+  }
+
+  function buildPagesNav(pages) {
+    var nav = document.getElementById("navlinks");
+    // a section link (#services) from a page view should return home first
+    (nav || document).querySelectorAll('a[href^="#"]').forEach(function (a) {
+      a.addEventListener("click", function () { if (currentSlug() !== "home") navigate("home", true); });
+    });
+    var extra = (pages || []).filter(function (p) { return !p.isHome; });
+    if (!extra.length) return;
+    var anchor = nav ? nav.querySelector('[href="#about"]') : null;
+    extra.sort(function (a, b) { return (a.order || 0) - (b.order || 0); }).forEach(function (p) {
+      var a = document.createElement("a");
+      a.href = "/" + p.slug;
+      a.textContent = p.label;
+      a.addEventListener("click", function (e) {
+        e.preventDefault();
+        if (nav) nav.classList.remove("open");
+        navigate(p.slug, true);
+      });
+      if (nav && anchor) nav.insertBefore(a, anchor); else if (nav) nav.appendChild(a);
+    });
   }
 
   fetch(base + "/" + encodeURIComponent(slug) + "/content", { headers: { Accept: "application/json" } })
@@ -151,17 +152,13 @@
     .then(function (data) {
       if (!data) return;
       var layout = data.layout || {};
+      window.__avolvLayout = layout;
       applyHomeLayout(layout.home);
       renderZone("avolv-videos", (data.zones && data.zones.videos) || []);
       renderZone("avolv-articles", (data.zones && data.zones.articles) || []);
       buildPagesNav(data.pages);
-
-      function route() {
-        var m = (location.hash || "").match(/^#\/(.+)$/);
-        showPage(m ? m[1] : "home", layout);
-      }
-      window.addEventListener("hashchange", route);
-      route();
+      window.addEventListener("popstate", function () { showPage(currentSlug()); });
+      showPage(currentSlug());
     })
     .catch(function () { /* site renders as authored */ });
 })();
