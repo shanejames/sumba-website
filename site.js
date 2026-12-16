@@ -1,0 +1,167 @@
+/* ============================================================================
+   SUMBA site.js  —  Avolv Website Management feed reader
+   ----------------------------------------------------------------------------
+   Pulls this tenant's published website content from Avolv and renders it:
+     - reorders / hides the built-in sections (data-avolv-section)
+     - fills the Content, Videos, and Articles zones with published blocks
+     - builds extra Pages into the nav and shows them via #/<slug> routing
+
+   Fail-safe: if the feed is unreachable or empty, the page renders exactly as
+   authored. Nothing here runs unless there is published content.
+
+   Feed contract:  GET {CONTENT_ENDPOINT}/{SITE_SLUG}/content
+   {
+     "site":  { "slug", "name", "updatedAt" },
+     "pages": [ { "slug", "label", "isHome", "order" } ],
+     "layout": { "<pageSlug>": [ native | content rows, in order ] },
+     "zones": { "videos": [content rows], "articles": [content rows] }
+   }
+   A native row: { kind:"native", nativeKey, hidden, overrides }
+   A content row: { kind:"content", type:"video|image|story|article",
+                    title, headline, body, ctaLabel, ctaHref,
+                    videoUrl, posterUrl, imageUrl, imageAlt, shareUrl, sortOrder }
+   ============================================================================ */
+(function () {
+  var C = window.SUMBA || {};
+  var base = (C.CONTENT_ENDPOINT || "").replace(/\/$/, "");
+  var slug = C.SITE_SLUG;
+  if (!base || !slug) return;
+
+  var esc = function (s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  };
+
+  function blockHtml(b) {
+    var t = b.type || "content";
+    var cta = b.ctaHref
+      ? '<a class="ablk-cta" href="' + esc(b.ctaHref) + '" target="_blank" rel="noopener">' +
+        esc(b.ctaLabel || "Learn more") + "</a>"
+      : "";
+    if (t === "video" && b.videoUrl) {
+      return (
+        '<figure class="ablk ablk-video">' +
+        '<video controls preload="metadata" playsinline' +
+        (b.posterUrl ? ' poster="' + esc(b.posterUrl) + '"' : "") +
+        ' src="' + esc(b.videoUrl) + '"></video>' +
+        (b.title || b.body ? '<figcaption>' + (b.title ? "<strong>" + esc(b.title) + "</strong> " : "") + esc(b.body || "") + "</figcaption>" : "") +
+        "</figure>"
+      );
+    }
+    if (t === "image" && b.imageUrl) {
+      return (
+        '<figure class="ablk ablk-image">' +
+        '<img src="' + esc(b.imageUrl) + '" alt="' + esc(b.imageAlt || b.title || "") + '">' +
+        (b.title ? "<figcaption>" + esc(b.title) + "</figcaption>" : "") +
+        "</figure>"
+      );
+    }
+    if (t === "story") {
+      return (
+        '<blockquote class="ablk ablk-story">' +
+        (b.body ? "<p>" + esc(b.body) + "</p>" : "") +
+        (b.title ? "<cite>" + esc(b.title) + "</cite>" : "") +
+        "</blockquote>"
+      );
+    }
+    // article / link card, and any text content
+    return (
+      '<article class="ablk ablk-article">' +
+      (b.headline ? "<h3>" + esc(b.headline) + "</h3>" : b.title ? "<h3>" + esc(b.title) + "</h3>" : "") +
+      (b.body ? "<p>" + esc(b.body) + "</p>" : "") +
+      cta +
+      "</article>"
+    );
+  }
+
+  function renderZone(id, rows) {
+    var zone = document.getElementById(id);
+    if (!zone) return;
+    var holder = zone.querySelector("[data-avolv-items]") || zone;
+    if (!rows || !rows.length) { zone.hidden = true; return; }
+    holder.innerHTML = rows
+      .slice()
+      .sort(function (a, b) { return (a.sortOrder || 0) - (b.sortOrder || 0); })
+      .map(blockHtml)
+      .join("");
+    zone.hidden = false;
+  }
+
+  // Reorder and hide the built-in sections for the home page from the layout.
+  function applyHomeLayout(rows) {
+    if (!rows || !rows.length) return;
+    var main = document.getElementById("avolv-main");
+    if (!main) return;
+    var natives = rows.filter(function (r) { return r.kind === "native"; });
+    var contentRows = rows.filter(function (r) { return r.kind === "content"; });
+
+    // reorder + hide
+    var order = [];
+    natives.forEach(function (r) {
+      var el = main.querySelector('[data-avolv-section="' + r.nativeKey + '"]');
+      if (!el) return;
+      el.style.display = r.hidden ? "none" : "";
+      if (!r.hidden) order.push(el);
+    });
+    order.forEach(function (el) { main.appendChild(el); });
+
+    // drop any home content blocks into the general content zone
+    if (contentRows.length) renderZone("avolv-content", contentRows);
+  }
+
+  function buildPagesNav(pages) {
+    var extra = (pages || []).filter(function (p) { return !p.isHome; });
+    if (!extra.length) return;
+    var nav = document.getElementById("navlinks");
+    var anchor = nav ? nav.querySelector('[href="#about"]') : null;
+    extra
+      .sort(function (a, b) { return (a.order || 0) - (b.order || 0); })
+      .forEach(function (p) {
+        var a = document.createElement("a");
+        a.href = "#/" + p.slug;
+        a.textContent = p.label;
+        if (nav && anchor) nav.insertBefore(a, anchor);
+        else if (nav) nav.appendChild(a);
+      });
+  }
+
+  function showPage(slug, layout) {
+    var home = document.getElementById("avolv-home");
+    var pageView = document.getElementById("avolv-page");
+    if (!home || !pageView) return;
+    if (!slug || slug === "home" || !layout[slug]) {
+      pageView.hidden = true;
+      pageView.innerHTML = "";
+      home.hidden = false;
+      return;
+    }
+    var rows = layout[slug].filter(function (r) { return r.kind === "content"; });
+    pageView.innerHTML =
+      '<div class="wrap avolv-page-wrap">' +
+      rows.map(blockHtml).join("") +
+      "</div>";
+    home.hidden = true;
+    pageView.hidden = false;
+    window.scrollTo(0, 0);
+  }
+
+  fetch(base + "/" + encodeURIComponent(slug) + "/content", { headers: { Accept: "application/json" } })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (data) {
+      if (!data) return;
+      var layout = data.layout || {};
+      applyHomeLayout(layout.home);
+      renderZone("avolv-videos", (data.zones && data.zones.videos) || []);
+      renderZone("avolv-articles", (data.zones && data.zones.articles) || []);
+      buildPagesNav(data.pages);
+
+      function route() {
+        var m = (location.hash || "").match(/^#\/(.+)$/);
+        showPage(m ? m[1] : "home", layout);
+      }
+      window.addEventListener("hashchange", route);
+      route();
+    })
+    .catch(function () { /* site renders as authored */ });
+})();
