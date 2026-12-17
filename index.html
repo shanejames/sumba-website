@@ -91,10 +91,11 @@
   }
 
   .hero{position:relative;color:var(--cream);text-align:center;padding:124px 0 128px;overflow:hidden;background:var(--green-900)}
-  .hero .bg{position:absolute;inset:0;background:url('img/chef.jpg') center 30%/cover no-repeat;opacity:.5}
+  .hero .bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;opacity:1}
   .hero::after{content:"";position:absolute;inset:0;background:
-     linear-gradient(180deg,rgba(20,28,19,.72),rgba(20,28,19,.86)),
+     linear-gradient(180deg,rgba(20,28,19,.55),rgba(20,28,19,.8)),
      radial-gradient(70% 55% at 50% 12%,rgba(201,162,75,.18),transparent 70%)}
+  @media(prefers-reduced-motion:reduce){.hero .bg{display:none}.hero{background:url('img/hero-poster.jpg') center/cover no-repeat}}
   .hero > .wrap{position:relative;z-index:2}
   .hero .mark-lg{width:118px;height:118px;margin:0 auto 26px}
   .hero h1{font-size:clamp(3rem,8vw,5.6rem);font-weight:600;letter-spacing:.14em;line-height:1}
@@ -274,7 +275,11 @@
 <div id="avolv-home"><main id="avolv-main">
 
 <section class="hero" id="top" data-avolv-section="hero">
-  <div class="bg"></div>
+  <video class="bg" autoplay muted loop playsinline preload="metadata"
+         poster="img/hero-poster.jpg" aria-hidden="true" tabindex="-1" disablepictureinpicture>
+    <source src="video/sumba-hero.webm" type="video/webm">
+    <source src="video/sumba-hero.mp4" type="video/mp4">
+  </video>
   <div class="wrap">
     <svg class="mark-lg"><use href="#sumba-mark"/></svg>
     <h1>SUMBA</h1>
