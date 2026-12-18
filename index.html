@@ -577,17 +577,29 @@
   ham.addEventListener("click", function(){ links.classList.toggle("open"); });
   links.querySelectorAll("a").forEach(function(a){ a.addEventListener("click", function(){ links.classList.remove("open"); }); });
 
-  // gallery slider
-  var slides = document.getElementById("slides");
-  var total = slides.children.length, idx = 0;
-  var dotsWrap = document.getElementById("dots");
-  for (var i=0;i<total;i++){ var d=document.createElement("button"); d.className="dot"+(i===0?" active":""); d.dataset.i=i; dotsWrap.appendChild(d); }
-  var dots = dotsWrap.children;
-  function go(n){ idx=(n+total)%total; slides.style.transform="translateX(-"+(idx*100)+"%)"; for(var j=0;j<dots.length;j++) dots[j].classList.toggle("active",j===idx); }
-  document.getElementById("prev").addEventListener("click", function(){ go(idx-1); });
-  document.getElementById("next").addEventListener("click", function(){ go(idx+1); });
-  dotsWrap.addEventListener("click", function(e){ if(e.target.dataset.i!==undefined) go(+e.target.dataset.i); });
-  setInterval(function(){ go(idx+1); }, 6000);
+  // gallery slider — exposed and re-callable so site.js can swap in published
+  // dishes and rebuild the dots/controls for the new slide set.
+  window.SUMBA = window.SUMBA || {};
+  window.SUMBA.setupGallery = function(){
+    var slides = document.getElementById("slides");
+    if (!slides) return;
+    var total = slides.children.length, idx = 0;
+    var dotsWrap = document.getElementById("dots");
+    if (!dotsWrap) return;
+    dotsWrap.innerHTML = "";
+    for (var i=0;i<total;i++){ var d=document.createElement("button"); d.className="dot"+(i===0?" active":""); d.dataset.i=i; dotsWrap.appendChild(d); }
+    var dots = dotsWrap.children;
+    function go(n){ idx=(n+total)%total; slides.style.transform="translateX(-"+(idx*100)+"%)"; for(var j=0;j<dots.length;j++) dots[j].classList.toggle("active",j===idx); }
+    go(0);
+    // onclick (not addEventListener) so a re-init replaces handlers instead of stacking them
+    var prev=document.getElementById("prev"), next=document.getElementById("next");
+    if(prev) prev.onclick = function(){ go(idx-1); };
+    if(next) next.onclick = function(){ go(idx+1); };
+    dotsWrap.onclick = function(e){ if(e.target.dataset.i!==undefined) go(+e.target.dataset.i); };
+    if (window.__sumbaGalTimer) clearInterval(window.__sumbaGalTimer);
+    window.__sumbaGalTimer = setInterval(function(){ go(idx+1); }, 6000);
+  };
+  window.SUMBA.setupGallery();
 
   // quote form -> Avolv lead pipeline (same path as the other client sites)
   var form = document.getElementById("quoteForm");
