@@ -86,6 +86,21 @@
     zone.hidden = false;
   }
 
+  // Published dish photos belong in the Gallery grid, not the generic content
+  // strip at the top of the page. Newest-published dishes show first.
+  function fillGallery(rows) {
+    var grid = document.querySelector("#gallery .gal-grid");
+    if (!grid || !rows || !rows.length) return;
+    var html = rows
+      .slice()
+      .sort(function (a, b) { return (b.sortOrder || 0) - (a.sortOrder || 0); })
+      .map(function (b) {
+        return '<img src="' + esc(b.imageUrl) + '" alt="' + esc(b.imageAlt || b.title || "") + '">';
+      })
+      .join("");
+    grid.insertAdjacentHTML("afterbegin", html);
+  }
+
   function applyHomeLayout(rows) {
     if (!rows || !rows.length) return;
     var main = document.getElementById("avolv-main");
@@ -100,7 +115,12 @@
       if (!r.hidden) order.push(el);
     });
     order.forEach(function (el) { main.appendChild(el); });
-    if (contentRows.length) renderZone("avolv-content", contentRows);
+    // Split published content: image blocks (dish photos) go to the Gallery grid,
+    // everything else (stories, articles, video content) stays in the content zone.
+    var imageRows = contentRows.filter(function (r) { return r.type === "image" && r.imageUrl; });
+    var otherRows = contentRows.filter(function (r) { return !(r.type === "image" && r.imageUrl); });
+    fillGallery(imageRows);
+    if (otherRows.length) renderZone("avolv-content", otherRows);
   }
 
   // ── routing: pages at real paths, hash only for section scroll ─────────────
